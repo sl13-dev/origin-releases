@@ -1,0 +1,47 @@
+# Interfaz web opcional del worker. Se usa junto a compose.worker.yaml:
+# guárdalo como `compose.web.yaml` y añade a `.env`:
+#   COMPOSE_FILE=compose.yaml:compose.web.yaml
+# Guía: README.md («Interfaz web (opcional)»).
+#
+# `reborn web` hace el trabajo del worker y además sirve la interfaz, así que
+# sustituye al modo `worker`; no los arranques a la vez.
+# Necesita secrets/web-password (contraseña para entrar en la web).
+# El puerto se publica sólo en 127.0.0.1: desde otro equipo, usa un túnel SSH.
+
+services:
+  worker:
+    command:
+      - web
+      - --listen
+      - 0.0.0.0:8484
+      - --allowed-host
+      - localhost:${REBORN_WEB_PORT:-8484}
+      - --allowed-host
+      - 127.0.0.1:${REBORN_WEB_PORT:-8484}
+    ports:
+      - 127.0.0.1:${REBORN_WEB_PORT:-8484}:8484
+    environment:
+      REBORN_WEB_PASSWORD_FILE: /run/secrets/web-password
+      # El asistente web guarda Usenet en el perfil `destino`; la CLI, en `main`.
+      REBORN_USENET_DESTINO_PASSWORD_FILE: /run/secrets/usenet
+      # Carpeta del servidor que la pestaña «Subir» puede leer.
+      REBORN_UPLOAD_DIRS: /data/subir
+      # Claves de TMDB y TheTVDB para identificar lo que subes (opcional).
+      # Crea secrets/tmdb (y secrets/tvdb) y quita el `#` de estas líneas y
+      # de las de `secrets:` de abajo.
+      # REBORN_MEDIA_RENAMER_TMDB_API_KEY_FILE: /run/secrets/tmdb
+      # REBORN_MEDIA_RENAMER_TVDB_API_KEY_FILE: /run/secrets/tvdb
+    volumes:
+      - ./subir:/data/subir:ro
+    secrets:
+      - web-password
+      # - tmdb
+      # - tvdb
+
+secrets:
+  web-password:
+    file: ./secrets/web-password
+  # tmdb:
+  #   file: ./secrets/tmdb
+  # tvdb:
+  #   file: ./secrets/tvdb

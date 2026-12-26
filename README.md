@@ -15,6 +15,9 @@ sistema en la [última versión](https://github.com/sl13-dev/origin-releases/rel
 
 Los archivos `reborn-cli_…` son la versión de terminal.
 
+**Servidor o NAS con Docker**: sigue la [guía de Docker](docker/README.md). La
+imagen es `ghcr.io/sl13-dev/origin-worker`, para amd64 y arm64.
+
 ## Primer arranque
 
 - **Windows**: si SmartScreen avisa, pulsa «Más información» → «Ejecutar de
