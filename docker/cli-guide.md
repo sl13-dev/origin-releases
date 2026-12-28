@@ -282,13 +282,15 @@ pensados para un servidor:
   separan con `:`, o `;` en Windows). Sin carpetas de subida este botón dice
   cómo configurarlas, y el resto de orígenes funcionan igual.
 
-**Addons** funciona como en la app: pega la URL del manifiesto de un addon de
-Stremio, elige el título y la fuente, y el servidor la sube directamente, sin
+**Addons** funciona como en la app. Los addons de Stremio se guardan en
+Ajustes → Addons con la URL de su manifiesto. Busca un título en todas
+las fuentes o entra en «Explorar catálogos» para ver los de un addon, elige la
+versión, y el servidor la sube directamente, sin
 pasar por el equipo o el móvil desde el que abres la web. Los addons quedan
 guardados en el llavero o, si no hay (Docker, NAS), en un archivo privado de
 la carpeta de datos. Usa un solo dispositivo a la vez: el addon conectado es
 común a todas las pestañas abiertas. Sin llavero, si `reborn web` se reinicia a mitad de
-una subida desde Addons o desde un enlace directo, hay que volver a añadirla.
+una subida desde un addon o desde un enlace directo, hay que volver a añadirla.
 
 Si prefieres que suba el servidor con tu equipo apagado, copia antes los
 archivos a una carpeta de subida (`-P` permite reanudar la copia):
@@ -394,6 +396,10 @@ Para quitar un límite concreto sin borrar el resto pasa `none` (o `0` en los ca
   "break_minutes": 15
 }
 ```
+
+Con `"hours_off": true` las franjas y los días se conservan pero no se aplican: es lo
+que guarda la interfaz al apagar «Funcionar solo en un horario». `reborn schedule set`
+con `--window` o `--days` los vuelve a activar.
 
 Otros campos: `break_after_job_minutes`, `break_after_active_minutes`,
 `max_active_minutes_per_day`, `daily_download_limit` y `stop_after_upload`
