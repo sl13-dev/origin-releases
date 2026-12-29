@@ -1,0 +1,17 @@
+name: Source
+description: Puts one commit of the source in ./src. The key is gone when it ends.
+inputs:
+  key:
+    description: Read-only deploy key
+    required: true
+  commit:
+    description: Full commit hash
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        SOURCE_KEY: ${{ inputs.key }}
+        COMMIT: ${{ inputs.commit }}
+      run: bash .pub/.github/actions/source/fetch.sh

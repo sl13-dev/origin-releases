@@ -1,0 +1,215 @@
+# Tests and builds one commit of the app, whose source is in another repository.
+#
+# Everything here is public, so:
+# - output goes through ci/quiet.sh; packages and failed logs go to a draft
+#   release (build-<run id>), which only maintainers can see;
+# - no caches or artifacts: anyone could read them;
+# - only by hand, never on pull requests: those would run a stranger's changes.
+#
+# Needs the secret SOURCE_DEPLOY_KEY (read-only) and, for packages that update
+# themselves, the variable ORIGIN_UPDATE_PUBKEY. Nothing is signed or published.
+name: Build
+run-name: Build ${{ inputs.commit }} (${{ inputs.what }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full hash of the commit
+        type: string
+        required: true
+      what:
+        description: What to run
+        type: choice
+        options: [tests, packages, all]
+        default: tests
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ inputs.commit }}-${{ inputs.what }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+    working-directory: src
+
+env:
+  DRAFT: build-${{ github.run_id }}
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+
+jobs:
+  draft:
+    name: Draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$DRAFT" --repo "$GITHUB_REPOSITORY" --draft --latest=false \
+            --title "$DRAFT" --notes "Private build files; delete when done." > /dev/null
+
+  tests:
+    name: Tests (${{ matrix.os }})
+    needs: draft
+    if: inputs.what != 'packages'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: .pub, persist-credentials: false }
+      - uses: ./.pub/.github/actions/source
+        with:
+          key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          commit: ${{ inputs.commit }}
+      - run: ../.pub/ci/quiet.sh toolchain rustup show
+      - if: runner.os == 'Linux'
+        run: |
+          ../.pub/ci/quiet.sh fmt cargo fmt --all --check
+          ../.pub/ci/quiet.sh clippy cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: ../.pub/ci/quiet.sh tests cargo test --workspace --locked --no-fail-fast
+      - if: runner.os == 'Linux'
+        env:
+          ORIGIN_MEM_TEST_GB: "1"
+        run: ../.pub/ci/quiet.sh memory cargo test --release --locked -p origin-transfer --test memory -- --ignored --nocapture
+
+  docker:
+    name: Docker image (${{ matrix.os }})
+    needs: draft
+    if: inputs.what != 'packages'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: .pub, persist-credentials: false }
+      - uses: ./.pub/.github/actions/source
+        with:
+          key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          commit: ${{ inputs.commit }}
+      - run: ../.pub/ci/quiet.sh image docker build -f deploy/Dockerfile --target worker -t worker .
+      - name: The command answers by both names
+        run: |
+          docker run --rm worker --version | grep -E '^origin [0-9.]+$'
+          docker run --rm --entrypoint /usr/local/bin/reborn worker --version | grep -E '^reborn [0-9.]+$'
+
+  cli:
+    name: CLI (${{ matrix.target }})
+    needs: draft
+    if: inputs.what != 'tests'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: .pub, persist-credentials: false }
+      - uses: ./.pub/.github/actions/source
+        with:
+          key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          commit: ${{ inputs.commit }}
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: |
+          corepack enable
+          ../.pub/ci/quiet.sh install pnpm install --frozen-lockfile --filter @origin/desktop...
+          ../.pub/ci/quiet.sh interface pnpm --filter @origin/desktop build
+          ../.pub/ci/quiet.sh toolchain rustup target add "$TARGET"
+      - env:
+          ORIGIN_UPDATE_PUBKEY: ${{ vars.ORIGIN_UPDATE_PUBKEY }}
+        run: |
+          [ -n "$ORIGIN_UPDATE_PUBKEY" ] || unset ORIGIN_UPDATE_PUBKEY
+          ../.pub/ci/quiet.sh build cargo build --release --locked --target "$TARGET" -p origin-cli --features origin-cli/web
+      - run: |
+          set -euo pipefail
+          mkdir -p "dist/$TARGET"
+          bin="target/$TARGET/release/origin"
+          [ -f "$bin.exe" ] && bin="$bin.exe"
+          cp "$bin" "dist/$TARGET/"
+          # Written outside the folder so it does not list itself.
+          (cd "dist/$TARGET" && sha256sum -- *) > dist/SHA256SUMS.tmp
+          mv dist/SHA256SUMS.tmp "dist/$TARGET/SHA256SUMS"
+          "$bin" --version
+          ../.pub/ci/keep.sh "origin-$TARGET" "dist/$TARGET"
+
+  desktop:
+    name: Desktop app (${{ matrix.platform }})
+    needs: draft
+    if: inputs.what != 'tests'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: ubuntu-22.04, stage: linux-x64 }
+          - { platform: ubuntu-24.04-arm, stage: linux-arm64 }
+          - { platform: windows-latest, stage: windows-x64 }
+    runs-on: ${{ matrix.platform }}
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: .pub, persist-credentials: false }
+      - uses: ./.pub/.github/actions/source
+        with:
+          key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          commit: ${{ inputs.commit }}
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libdbus-1-dev squashfs-tools > /dev/null
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: |
+          corepack enable
+          ../.pub/ci/quiet.sh install pnpm install --frozen-lockfile
+          ../.pub/ci/quiet.sh toolchain rustup show
+          ../.pub/ci/quiet.sh mediainfo bash scripts/fetch-mediainfo.sh auto
+      - env:
+          ORIGIN_UPDATE_PUBKEY: ${{ vars.ORIGIN_UPDATE_PUBKEY }}
+        run: |
+          [ -n "$ORIGIN_UPDATE_PUBKEY" ] || unset ORIGIN_UPDATE_PUBKEY
+          ../.pub/ci/quiet.sh bundle pnpm --filter @origin/desktop tauri build --config src-tauri/tauri.mediainfo.conf.json
+      - env:
+          STAGE: ${{ matrix.stage }}
+          NAME: desktop-${{ matrix.platform }}
+        run: |
+          if python3 --version > /dev/null 2>&1; then PY=python3; else PY=python; fi
+          ../.pub/ci/quiet.sh stage "$PY" scripts/assemble-release.py stage-desktop \
+            --bundle-dir apps/desktop/src-tauri/target/release/bundle --platform "$STAGE" --output-dir dist/desktop
+          ../.pub/ci/keep.sh "$NAME" dist/desktop

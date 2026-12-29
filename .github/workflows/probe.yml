@@ -1,0 +1,17 @@
+# Checks that this account can start jobs at all. Uses no secrets.
+name: Probe
+
+on: workflow_dispatch
+
+permissions: {}
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - run: echo "started"
