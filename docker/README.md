@@ -168,6 +168,8 @@ Por defecto se usa la etiqueta `latest`. Para fijar una versión, crea junto a
 | Mensaje | Qué hacer |
 |---|---|
 | `not joined to a coordinator` (y el contenedor se reinicia) | Falta el paso 4. Haz `docker compose down`, el alta y vuelve a arrancar |
+| `keyring error: …COORDINATOR_TOKEN_FILE: No such file or directory` en el alta | Tu imagen es anterior a la 0.3.1: haz `docker compose pull` y repite el paso 4 |
+| «El archivo contiene un token de alta (enr_…)» en la web, o `is an enrollment token` | El token que te dieron no va en un archivo: repite el paso 4 añadiendo `--force` y pégalo cuando lo pida |
 | `AUTH_BAD_APIKEY` | La clave de `secrets/alldebrid` no es válida: corrígela |
 | `Usenet: ✗ not configured` | Repite el paso 3; `setup usenet` debe terminar sin error |
 | `permission denied` al leer `/run/secrets/…` | Ejecuta `chmod 644 secrets/*` |
